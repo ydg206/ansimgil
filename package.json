@@ -1,0 +1,7 @@
+{
+  "name": "ansimgil",
+  "version": "1.0.0",
+  "private": true,
+  "description": "안심길 — 공연·축제 안전 경로 추천 (공공데이터 활용)",
+  "engines": { "node": ">=18" }
+}

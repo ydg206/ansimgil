@@ -1,0 +1,453 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>안전퇴장 데모</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 비상구 표지판처럼 짧고 단호하게. 안전 정보는 크게, 설명은 조용하게.
+   IDEA: 피난 유도등과 피난안내도 — 녹색 판 위 흰 글씨, 내 위치에서 출구까지 한 줄.
+   PICTURE: 실측 3D 관람석 + 평면도 위에 빛나는 대피 경로, 운영자용 출입문 부하 막대.
+   COLOUR and TYPE: 안전 녹색 #00843d, 흰색, 먹색, 위험 적색 #e5322d / Noto Sans KR 900+400.
+   LAYOUT: 녹색 띠 제목, 왼쪽 조건·결과 패널, 오른쪽 큰 지도, 아래 단계 내비와 분산 시뮬레이션. */
+:root{color-scheme:light dark;--bg:light-dark(#f4f6f4,#0c1410);--panel:light-dark(#ffffff,#13201a);--ink:light-dark(#0f1a14,#e8efe9);--mute:light-dark(#56645b,#9db0a3);--line:light-dark(#d5ddd7,#24352c);--go:#00843d;--go2:light-dark(#e3f3ea,#123524);--red:#e5322d;--amber:#f2a900;--fs:16px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+:root.big{--fs:19px}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:var(--fs)/1.55 "Noto Sans KR",system-ui,sans-serif;overflow-x:clip}
+header{background:var(--go);color:#fff;padding:20px max(5vw,16px) 18px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;transition:background .3s}
+body.fire header{background:var(--red)}
+header svg{flex:none}
+header .t{flex:1 1 300px}
+header h1{margin:0;font-size:clamp(25px,3.4vw,38px);line-height:1.05;font-weight:900;text-wrap:balance}
+header p{margin:4px 0 0;font-size:15px;opacity:.92}
+.hbtn{font:inherit;font-size:15px;font-weight:700;min-height:44px;padding:6px 16px;border-radius:999px;border:2px solid #fff;background:transparent;color:#fff;cursor:pointer}
+.hbtn[aria-pressed=true]{background:#fff;color:var(--go)}
+.wrap{max-width:1320px;margin:0 auto;padding:20px max(3vw,14px) 40px;display:grid;grid-template-columns:340px minmax(0,1fr);gap:20px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px}
+h2{font-size:1.06em;margin:0 0 10px;font-weight:700}
+label.f,.f{display:block;font-size:.88em;color:var(--mute);margin:14px 0 6px}
+select{width:100%;font:inherit;font-size:16px;padding:10px 12px;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.seg{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.seg.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+.seg button,.compass button{font:inherit;font-size:.94em;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer;padding:6px 4px}
+.seg button[aria-pressed=true],.compass button[aria-pressed=true]{background:var(--go);border-color:var(--go);color:#fff;font-weight:700}
+.seg.sit button[data-v=fire][aria-pressed=true]{background:var(--red);border-color:var(--red)}
+.compass{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:8px}
+.compass button:disabled{opacity:.35;cursor:default}
+.compass .mid{font-size:.82em}
+button:focus-visible,select:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.result{margin-top:16px;border-radius:12px;background:var(--go);color:#fff;padding:16px}
+.result.bad{background:var(--red)}
+.result .lead{font-size:.85em;opacity:.9}
+.result .exit{font-size:2.1em;font-weight:900;line-height:1.05;margin-top:2px}
+.result .meta{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.94em;margin-top:8px}
+.result .meta b{white-space:nowrap}
+.result .why{margin-top:10px;font-size:.9em;background:rgba(255,255,255,.14);border-radius:8px;padding:8px 10px}
+.result .why:empty{display:none}
+.rbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
+.rbtns button{font:inherit;font-weight:700;min-height:44px;border-radius:10px;border:2px solid #fff;background:transparent;color:#fff;cursor:pointer}
+.rbtns button.solid{background:#fff;color:var(--red)}
+.rbtns button[hidden]{display:none}
+.sos{margin-top:10px;font-size:.9em;background:#fff;color:var(--ink);border-radius:8px;padding:10px 12px}
+.views{display:grid;gap:12px;align-content:start}
+.tabs{display:flex;gap:6px;flex-wrap:wrap}
+.tabs button{font:inherit;font-size:.94em;min-height:40px;padding:6px 14px;border-radius:999px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+.tabs button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.stage{position:relative;height:min(62vh,560px);min-height:340px;border-radius:14px;overflow:hidden;background:light-dark(#dfe7e1,#08100c);border:1px solid var(--line)}
+#three,#plan{position:absolute;inset:0;width:100%;height:100%}
+#plan{display:none;background:#fff}
+#plan svg{width:100%;height:100%;cursor:pointer}
+.hint{position:absolute;left:12px;bottom:10px;font-size:13px;background:rgba(0,0,0,.62);color:#fff;padding:4px 10px;border-radius:8px;pointer-events:none;max-width:calc(100% - 24px)}
+#load{position:absolute;inset:0;display:grid;place-items:center;font-size:15px;color:var(--mute);pointer-events:none}#load[hidden]{display:none}
+.nav{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:12px;align-items:center}
+.nav .now{font-size:1.25em;font-weight:700;line-height:1.35}
+.nav .cnt{font-size:.85em;color:var(--mute)}
+.nav button{font:inherit;font-size:1.3em;width:48px;height:48px;border-radius:50%;border:1px solid var(--line);background:var(--bg);color:var(--ink);cursor:pointer}
+.nav button:disabled{opacity:.35;cursor:default}
+ol.steps{margin:12px 0 0;padding-left:22px;color:var(--mute)}
+ol.steps li{margin:4px 0;cursor:pointer}
+ol.steps li.on{color:var(--ink);font-weight:700}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--mute)}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:50%;vertical-align:-1px;margin-right:5px}
+.note{font-size:13px;color:var(--mute);margin:10px 0 0}
+.sim .head{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 18px}
+.sim .big{font-size:clamp(26px,3.4vw,36px);font-weight:900;line-height:1.05}
+.sim .big s{color:var(--mute);font-weight:500;font-size:.6em}
+.bars{display:grid;gap:8px;margin-top:14px}
+.bar{display:grid;grid-template-columns:56px minmax(0,1fr) 64px;gap:10px;align-items:center;font-size:14px}
+.bar .tr{display:grid;gap:3px}
+.bar .tr div{height:10px;border-radius:5px}
+.bar .a{background:light-dark(#c3ccc6,#3a4a40)}
+.bar .b{background:var(--go)}
+.bar span:last-child{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+.key{display:flex;gap:14px;font-size:13px;color:var(--mute);margin-top:6px}
+.key i{display:inline-block;width:18px;height:8px;border-radius:4px;margin-right:5px;vertical-align:1px}
+details{margin-top:12px;font-size:13px;color:var(--mute)}
+.vers{display:flex;gap:6px;flex-wrap:wrap;width:100%;margin-top:6px}
+.vers button{font:inherit;font-size:15px;font-weight:700;min-height:44px;padding:6px 16px;border-radius:999px;border:2px solid rgba(255,255,255,.75);background:transparent;color:#fff;cursor:pointer}
+.vers button[aria-pressed=true]{background:#fff;color:#0f1a14;border-color:#fff}
+.only-acc,.only-ops{display:none}
+body.v-acc .only-acc{display:block}body.v-ops .only-ops{display:block}
+body.v-acc .only-gen,body.v-ops .only-gen,body.v-ops .not-ops{display:none}
+body.v-ops .wrap{grid-template-columns:minmax(0,1fr)}
+body.v-acc{--bg:#000;--panel:#111;--ink:#fff;--mute:#e6e6e6;--line:#5a5a5a;--fs:20px}
+body.v-acc header{background:#000;border-bottom:4px solid #ffd400}
+body.v-acc header h1{color:#ffd400}
+body.v-acc .seg button,body.v-acc .compass button{min-height:60px;font-size:1em;border:2px solid #8a8a8a;background:#000;color:#fff}
+body.v-acc .seg button[aria-pressed=true],body.v-acc .compass button[aria-pressed=true]{background:#ffd400;border-color:#ffd400;color:#000}
+body.v-acc .seg.sit button[data-v=fire][aria-pressed=true]{background:var(--red);border-color:var(--red);color:#fff}
+body.v-acc .nav button{width:64px;height:64px;font-size:1.6em;background:#ffd400;color:#000;border:0}
+body.v-acc .nav .now{font-size:1.4em}
+body.v-acc .tabs button{background:#000;color:#fff;border:2px solid #8a8a8a}
+body.v-acc .tabs button[aria-pressed=true]{background:#ffd400;color:#000;border-color:#ffd400}
+body.v-acc button:focus-visible,body.v-acc select:focus-visible{outline:4px solid #fff}
+body.v-acc .seg.four{grid-template-columns:repeat(2,minmax(0,1fr))}
+body.v-acc.fire.deaf header{animation:flash 1s steps(2) infinite}
+@keyframes flash{50%{background:var(--red)}}
+.accintro{font-size:.9em;color:var(--mute);margin:0 0 6px}
+@media(max-width:860px){.wrap{grid-template-columns:minmax(0,1fr)}.stage{height:56vh}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+</head>
+<body>
+<header>
+  <svg width="54" height="54" viewBox="0 0 58 58" aria-hidden="true"><rect width="58" height="58" rx="8" fill="#fff"/><rect x="34" y="10" width="16" height="38" fill="#00843d"/><circle cx="20" cy="14" r="5" fill="#00843d"/><path d="M19 21l-7 9 5 2 4-5 2 8-7 10 4 2 7-9 5 7 4-2-6-10-2-9 6 4 4-3z" fill="#00843d"/></svg>
+  <div class="t"><h1 id="title">안전퇴장 — 내 좌석에서 가장 안전한 출구까지</h1>
+  <p>티켓링크 라이브 아레나(약 5,000석) · 무장애 대피·분산 퇴장 안내 데모</p></div>
+  <button class="hbtn only-gen" id="bigBtn" aria-pressed="false">큰 글씨</button>
+  <nav class="vers" id="vers" aria-label="버전 선택">
+    <button data-ver="general" aria-pressed="true">일반 관객</button>
+    <button data-ver="access" aria-pressed="false">장애인 관객</button>
+    <button data-ver="operator" aria-pressed="false">운영자</button>
+  </nav>
+</header>
+
+<div class="wrap">
+  <aside class="card not-ops" aria-label="경로 조건">
+    <p class="accintro only-acc">휠체어·시각·청각장애·거동이 불편한 관객을 위한 안내입니다. 계단을 피하고, 인파가 빠진 뒤 안전하게 나가는 시간을 알려 드려요.</p>
+    <h2>내 좌석</h2>
+    <div class="seg two" id="floor" role="group" aria-label="층">
+      <button data-v="2" aria-pressed="true">2층 상단석</button>
+      <button data-v="1" aria-pressed="false">1층 하단석·플로어</button>
+    </div>
+    <div class="compass" id="compass" role="group" aria-label="좌석 방향"></div>
+    <div class="only-acc">
+    <span class="f">나에게 필요한 도움</span>
+    <div class="seg four" id="mode" role="group" aria-label="필요한 도움">
+      <button data-v="wheel" aria-pressed="true">휠체어</button>
+      <button data-v="blind" aria-pressed="false">시각장애</button>
+      <button data-v="deaf" aria-pressed="false">청각장애</button>
+      <button data-v="slow" aria-pressed="false">거동 불편</button>
+    </div></div>
+    <span class="f">상황</span>
+    <div class="seg two sit" id="sit" role="group" aria-label="상황">
+      <button data-v="exit" aria-pressed="true">공연 종료 퇴장</button>
+      <button data-v="fire" aria-pressed="false">화재 대피</button>
+    </div>
+    <div id="fireBox" hidden>
+      <label class="f" for="fireAt">화재 위치 · 평면도를 눌러도 바뀝니다</label>
+      <select id="fireAt"></select>
+    </div>
+
+    <div class="result" id="res" aria-live="polite">
+      <div class="lead" id="resLead">추천 출구</div>
+      <div class="exit" id="resExit">—</div>
+      <div class="meta" id="resMeta"></div>
+      <div class="why" id="resWhy"></div>
+      <div class="rbtns">
+        <button id="speakAll">🔊 전체 듣기</button>
+        <button id="sosBtn" class="solid" hidden>구조 요청</button>
+        <button id="helpBtn" class="only-acc" style="grid-column:1/-1">직원 동행 요청</button>
+      </div>
+      <div class="sos" id="sosBox" hidden></div>
+    </div>
+    <p class="note not-ops">화재 때는 엘리베이터를 쓰지 않습니다. 계단 없이 나갈 길이 없으면 계단실 앞 대기 공간으로 안내하고 위치를 구조대에 알리는 흐름입니다.</p>
+  </aside>
+
+  <section class="views">
+    <div class="tabs" id="tabs" role="group" aria-label="보기">
+      <button data-v="2" aria-pressed="true">2층 평면도</button>
+      <button data-v="1" aria-pressed="false">1층 평면도</button>
+      <button data-v="3d" aria-pressed="false">3D 실측 모델</button>
+    </div>
+    <div class="stage">
+      <div id="load" hidden>3D 모델 불러오는 중…</div>
+      <div id="three"></div>
+      <div id="plan"></div>
+      <span class="hint" id="hint"></span>
+    </div>
+    <div class="legend">
+      <span><i style="background:#00843d"></i>내 경로</span>
+      <span><i style="background:#1f6feb"></i>출입문 (색이 진할수록 붐빔)</span>
+      <span><i style="background:#f2a900"></i>계단</span>
+      <span><i style="background:#8a5cf6"></i>엘리베이터</span>
+      <span><i style="background:#e5322d"></i>화재·차단</span>
+    </div>
+
+    <div class="card not-ops">
+      <div class="nav">
+        <button id="prev" aria-label="이전 안내">‹</button>
+        <div><div class="cnt" id="cnt"></div><div class="now" id="now" aria-live="polite"></div></div>
+        <button id="next" aria-label="다음 안내">›</button>
+      </div>
+      <ol class="steps" id="steps"></ol>
+    </div>
+
+    <div class="card sim only-ops" id="sim">
+      <h2>운영자 보기 · 공연 종료 분산 퇴장</h2>
+      <div class="head"><div class="big" id="simBig"></div><div id="simSub" class="note" style="margin:0"></div></div>
+      <div class="bars" id="bars"></div>
+      <div class="key"><span><i class="a" style="background:light-dark(#c3ccc6,#3a4a40)"></i>가장 가까운 문으로만</span><span><i style="background:#00843d"></i>분산 안내</span></div>
+      <details><summary>시뮬레이션 가정</summary>
+        <p>관객 약 5,000명(2층 구역당 300명, 1층 구역당 200명, 플로어 스탠딩 1,000명). 출입문 폭은 평면도 판독 추정값(2-1·2-3·2-5문 6m, 2-2·2-4문 3m, 1층 문 3m, 1-5문 2m). 통과량은 문 폭 1m당 초당 1.3명, 보행 속도 초당 1m로 계산. 실제 관객 분포와 문 폭은 운영 데이터로 바꿔 넣어야 합니다.</p>
+      </details>
+    </div>
+
+    <p class="note">데이터: 한국체육산업개발(주) 올림픽공원 공연장 실감형 콘텐츠(GLB), 티켓링크 라이브 아레나 층별 평면도. 경로망은 평면도로 만든 개략 모델이고 출입문·계단·엘리베이터 위치는 도면 판독값입니다. 경사로·단차 같은 실제 무장애 여부는 현장 확인이 필요합니다. 구조 요청은 화면 시연이며 실제로 전송되지 않습니다.</p>
+  </section>
+</div>
+
+<script type="module">
+import * as THREE from 'three';
+import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
+import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+{
+/* ---------- 경로망 ---------- */
+const FL={1:{cx:461,cy:624,s:7.33,y:0.2,img:'plan_1f.jpg',vb:'40 200 1160 880'},2:{cx:712,cy:680,s:8.67,y:5.6,img:'plan_2f.jpg',vb:'150 110 1120 1060'}};
+const DIRS=['동','북동','북','북서','서','남서','남','남동'];
+const N={},E=[];
+const node=(id,f,px,py,type,label,extra={})=>{N[id]={id,f,px,py,type,label,x:(px-FL[f].cx)/FL[f].s,z:(py-FL[f].cy)/FL[f].s,...extra}};
+for(let k=0;k<12;k++){const a=k*Math.PI/6;node('R1_'+k,1,461+270*Math.cos(a),624-270*Math.sin(a),'ring','1층 통로')}
+for(let k=0;k<8;k++){const a=k*Math.PI/4;node('S1_'+k,1,461+212*Math.cos(a),624-212*Math.sin(a),'seat','1층 '+DIRS[k]+' 구역',{occ:200})}
+node('S1_F',1,461,624,'seat','1층 플로어(스탠딩)',{occ:1000});
+[['G1_1',465,1015,'1-1문',3],['G1_2',175,930,'1-2문',3],['G1_3',750,925,'1-3문',3],['G1_4',110,785,'1-4문',3],['G1_5',860,690,'1-5문',2]].forEach(([i,x,y,l,w])=>node(i,1,x,y,'gate',l,{w}));
+[['T1_NW',265,300],['T1_NE',668,310],['T1_SW',258,900],['T1_SE',680,890]].forEach(([i,x,y])=>node(i,1,x,y,'stair','계단실'));
+node('EV1',1,800,660,'elev','엘리베이터');
+for(let k=0;k<12;k++){const a=k*Math.PI/6;node('R2_'+k,2,712+305*Math.cos(a),680-262*Math.sin(a),'ring','2층 통로')}
+for(let k=0;k<8;k++){const a=k*Math.PI/4;node('S2_'+k,2,712+232*Math.cos(a),680-192*Math.sin(a),'seat','2층 '+DIRS[k]+' 구역',{occ:300})}
+[['G2_1',205,680,'2-1문',6],['G2_2',330,425,'2-2문',3],['G2_3',712,160,'2-3문',6],['G2_4',1090,425,'2-4문',3],['G2_5',1220,680,'2-5문',6]].forEach(([i,x,y,l,w])=>node(i,2,x,y,'gate',l,{w}));
+[['L2_1',320,680],['L2_3',712,290],['L2_5',1110,680]].forEach(([i,x,y])=>node(i,2,x,y,'lobby','로비'));
+[['T2_NW',465,320],['T2_NE',940,320],['T2_SW',465,1035],['T2_SE',950,1035]].forEach(([i,x,y])=>node(i,2,x,y,'stair','계단실'));
+node('EV2',2,1045,700,'elev','엘리베이터');
+
+const dist=(a,b)=>Math.hypot(N[a].x-N[b].x,N[a].z-N[b].z);
+const edge=(a,b,kind='flat',len)=>E.push({a,b,kind,len:len??dist(a,b)});
+for(const f of [1,2])for(let k=0;k<12;k++)edge(`R${f}_${k}`,`R${f}_${(k+1)%12}`);
+const nearestRing=id=>{let best,bd=1e9;for(let k=0;k<12;k++){const r=`R${N[id].f}_${k}`,d=dist(id,r);if(d<bd){bd=d;best=r}}return best};
+for(const id in N){const t=N[id].type;if(id!=='S1_F'&&(t==='seat'||t==='stair'||t==='elev'||(t==='gate'&&N[id].f===1)))edge(id,nearestRing(id))}
+['R1_0','R1_3','R1_6','R1_9'].forEach(r=>edge('S1_F',r));
+[['G2_1','L2_1'],['G2_3','L2_3'],['G2_5','L2_5']].forEach(([g,l])=>{edge(g,l);edge(l,nearestRing(l))});
+edge('G2_2',nearestRing('G2_2'));edge('G2_4',nearestRing('G2_4'));edge('G1_5','EV1');
+['NW','NE','SW','SE'].forEach(c=>edge('T1_'+c,'T2_'+c,'stair',22));
+edge('EV1','EV2','elev',12);
+const GATES=Object.keys(N).filter(k=>N[k].type==='gate'),SEATS=Object.keys(N).filter(k=>N[k].type==='seat');
+const edgeOf=(a,b)=>E.find(e=>(e.a===a&&e.b===b)||(e.b===a&&e.a===b));
+
+function dijkstra(src,opt){
+  const {mode='walk',fire=false,blocked=new Set()}=opt;
+  const ok=e=>!(blocked.has(e.a)||blocked.has(e.b))&&!(e.kind==='stair'&&mode==='wheel')&&!(e.kind==='elev'&&fire);
+  const cost=e=>e.len+(e.kind==='stair'?(mode==='slow'?70:18):0)+(e.kind==='elev'?25:0)+(mode==='blind'?4:0);
+  const adj={};for(const id in N)adj[id]=[];
+  E.forEach(e=>{if(ok(e)){adj[e.a].push([e.b,e]);adj[e.b].push([e.a,e])}});
+  const D={[src]:0},P={},done=new Set();
+  if(blocked.has(src))return {D:{},P};
+  for(;;){let u=null,bd=Infinity;for(const k in D)if(!done.has(k)&&D[k]<bd){bd=D[k];u=k}
+    if(u===null)break;done.add(u);
+    for(const [v,e] of adj[u]){const nd=bd+cost(e);if(nd<(D[v]??Infinity)){D[v]=nd;P[v]=u}}}
+  return {D,P};
+}
+const pathTo=(P,t)=>{const p=[t];let c=t;while(P[c]!==undefined){c=P[c];p.unshift(c)}return p};
+const realLen=p=>p.slice(1).reduce((a,id,i)=>a+edgeOf(p[i],id).len,0);
+
+/* ---------- 분산 퇴장 시뮬레이션 (일반 보행) ---------- */
+const FLOW=1.3,WALK=1.0;
+const TT={},PATHS={};SEATS.forEach(s=>{const {D,P}=dijkstra(s,{});TT[s]={};PATHS[s]={};GATES.forEach(g=>{if(D[g]!==undefined){PATHS[s][g]=pathTo(P,g);TT[s][g]=realLen(PATHS[s][g])/WALK}})});
+function simulate(balanced){
+  const load={},first={};GATES.forEach(g=>{load[g]=0;first[g]=Infinity});const assign={};
+  const order=[...SEATS].sort((a,b)=>N[b].occ-N[a].occ);
+  for(const s of order){let best,bv=Infinity;
+    for(const g in TT[s]){const cap=FLOW*N[g].w;const v=balanced?Math.max(first[g]===Infinity?TT[s][g]:Math.min(first[g],TT[s][g]),0)+(load[g]+N[s].occ)/cap+TT[s][g]*0.15:TT[s][g];if(v<bv){bv=v;best=g}}
+    assign[s]=best;load[best]+=N[s].occ;first[best]=Math.min(first[best],TT[s][best])}
+  const clear={};GATES.forEach(g=>{clear[g]=load[g]?first[g]+load[g]/(FLOW*N[g].w):0});
+  const wait={};for(const s of SEATS){const g=assign[s];const ahead=SEATS.filter(o=>assign[o]===g&&TT[o][g]<TT[s][g]).reduce((a,o)=>a+N[o].occ,0);wait[s]=Math.max(0,ahead/(FLOW*N[g].w)-(TT[s][g]-first[g]))}
+  return {assign,load,clear,wait,total:Math.max(...Object.values(clear))};
+}
+const SIM_A=simulate(false),SIM_B=simulate(true);
+
+/* ---------- 상태·UI ---------- */
+const st={ver:'general',floor:2,dir:6,mode:'walk',accMode:'wheel',sit:'exit',view:'2',step:0,fire:'L2_1'};let userAct=false;
+const $=id=>document.getElementById(id);
+const seatId=()=>st.dir==='F'?'S1_F':`S${st.floor}_${st.dir}`;
+const SPEED={walk:1.2,wheel:0.8,blind:0.6,deaf:1.2,slow:0.7};
+const FIRES=[['L2_1','2-1문 로비'],['L2_3','2-3문 로비'],['L2_5','2-5문 로비'],['R2_9','2층 남쪽 통로'],['R1_9','1층 남쪽 통로'],['R1_6','1층 서쪽 통로'],['T2_SW','남서 계단실']];
+function fireOptions(){const has=FIRES.some(f=>f[0]===st.fire);$('fireAt').innerHTML=(has?'':`<option value="${st.fire}">평면도에서 고른 위치</option>`)+FIRES.map(([v,l])=>`<option value="${v}">${l}</option>`).join('');$('fireAt').value=st.fire}
+const CP=[3,2,1,4,'F',0,5,6,7];
+function compass(){$('compass').innerHTML=CP.map(d=>{if(d==='F'){const on=st.floor===1;return `<button class="mid" data-d="F" aria-pressed="${st.dir==='F'}" ${on?'':'disabled'}>${on?'플로어<br>스탠딩':'무대·<br>경기장'}</button>`}return `<button data-d="${d}" aria-pressed="${st.dir===d}">${DIRS[d]}</button>`}).join('')}
+const blockedSet=()=>{const b=new Set();if(st.sit!=='fire')return b;const c=st.fire;for(const id in N)if(N[id].f===N[c].f&&dist(id,c)<14)b.add(id);return b};
+
+let cur=null;
+function compute(){
+  const blocked=blockedSet(),src=seatId(),fire=st.sit==='fire';
+  if(blocked.has(src))return {fail:'blocked',blocked};
+  const {D,P}=dijkstra(src,{mode:st.mode,fire,blocked});
+  const reach=GATES.filter(g=>D[g]!==undefined).sort((a,b)=>D[a]-D[b]);
+  if(!reach.length){const w=Object.keys(D).filter(k=>N[k].type==='stair').sort((a,b)=>D[a]-D[b])[0];if(!w)return {fail:'none',blocked};const p=pathTo(P,w);return {path:p,len:realLen(p),blocked,refuge:true}}
+  let target=reach[0],why='';
+  if(!fire&&st.ver==='general'){const g=SIM_B.assign[src];if(D[g]!==undefined&&g!==target&&D[g]<D[target]*1.8){why=`분산 안내: 가장 가까운 ${N[target].label}에는 여러 구역 관객이 몰려서, 인파를 나누도록 ${N[g].label}으로 안내합니다.`;target=g}}
+  const p=pathTo(P,target);const alt=reach.find(g=>g!==target);
+  const wait=fire?0:st.ver==='general'?SIM_B.wait[src]:Math.max(0,SIM_B.clear[target]-realLen(p)/SPEED[st.mode]);
+  return {path:p,len:realLen(p),blocked,why,alt:alt?{label:N[alt].label,len:realLen(pathTo(P,alt))}:null,wait};
+}
+function steps(r){
+  const s=[],p=r.path;const add=(t,a,b)=>s.push({t,a,b});
+  add(`${N[p[0]].label}에서 가장 가까운 출입구로 나와 ${N[p[0]].f}층 통로로 가세요.`,0,1);
+  let i=1;
+  while(i<p.length){const n=N[p[i]];
+    if(n.type==='ring'){let j=i,d=0;while(j+1<p.length&&N[p[j+1]].type==='ring'){d+=dist(p[j],p[j+1]);j++}
+      if(j>i){const a0=Math.atan2(-N[p[i]].z,N[p[i]].x),a1=Math.atan2(-N[p[i+1]].z,N[p[i+1]].x);let da=a1-a0;while(da>Math.PI)da-=2*Math.PI;while(da<-Math.PI)da+=2*Math.PI;
+        add(`통로를 따라 ${da<0?'시계 방향(오른쪽)':'반시계 방향(왼쪽)'}으로 약 ${Math.round(d/5)*5||5}m 가세요.`,i,j)}
+      i=j+1;continue}
+    if(n.type==='stair'){if(r.refuge&&i===p.length-1)add('계단실 앞 대기 공간에서 멈추세요. 구조 요청을 누르면 현재 위치가 구조대에 전달됩니다.',i-1,i);
+      else if(p[i+1]&&N[p[i+1]].type==='stair'){add(`계단으로 ${N[p[i+1]].f}층까지 ${N[p[i+1]].f>n.f?'올라':'내려'}가세요.`,i-1,i+1);i++}}
+    else if(n.type==='elev'&&p[i+1]&&N[p[i+1]].type==='elev'){add(`엘리베이터로 ${N[p[i+1]].f}층으로 가세요.`,i-1,i+1);i++}
+    else if(n.type==='lobby')add('로비를 지나 출입문 쪽으로 곧장 가세요.',i-1,i);
+    else if(n.type==='gate')add(`${n.label}으로 나가면 건물 밖 안전 지점입니다.`,i-1,i);
+    i++}
+  return s;
+}
+const mins=s=>s<60?'1분 안쪽':`약 ${Math.round(s/60)}분`;
+function update(keepStep){
+  document.body.classList.toggle('fire',st.sit==='fire');
+  $('title').textContent=st.ver==='operator'?'운영자 보기 — 출입문별 퇴장 부하와 분산 효과':st.sit==='fire'?'화재 대피 — 지금 이 경로로 이동하세요':st.ver==='access'?'안전퇴장 — 계단 없이, 붐비지 않게':'안전퇴장 — 내 좌석에서 가장 안전한 출구까지';
+  cur=compute();if(!keepStep)st.step=0;
+  const res=$('res');$('sosBox').hidden=true;
+  if(cur.fail){res.classList.add('bad');$('resLead').textContent='경고';$('resExit').textContent=cur.fail==='blocked'?'좌석이 화재 구역 안':'나갈 경로 없음';$('resMeta').textContent='자세를 낮추고 가장 가까운 직원에게 알리세요';$('resWhy').textContent='';$('sosBtn').hidden=false;cur.steps=[{t:'자세를 낮추고 코와 입을 가린 채 가장 가까운 직원이나 안내요원에게 도움을 요청하세요.',a:0,b:0}];render();return}
+  const last=N[cur.path.at(-1)],stairs=cur.path.some((id,i)=>i&&edgeOf(cur.path[i-1],id).kind==='stair'),elev=cur.path.some((id,i)=>i&&edgeOf(cur.path[i-1],id).kind==='elev');
+  res.classList.toggle('bad',!!cur.refuge||st.sit==='fire');
+  $('resLead').textContent=cur.refuge?'계단 없이 나갈 길이 막혔습니다':st.sit==='fire'?'지금 이동할 출구':'추천 출구';
+  $('resExit').textContent=cur.refuge?'계단실 앞 구조 대기':last.label;
+  const walk=cur.len/SPEED[st.mode];
+  $('resMeta').innerHTML=`<b>약 ${Math.round(cur.len)}m</b><b>걸어서 ${mins(walk)}</b><b>${stairs?'계단 포함':elev?'엘리베이터 이용':'계단 없음'}</b>`;
+  let why=cur.why||'';
+  if(st.sit==='exit'&&cur.wait>45)why+=(why?' ':'')+(st.ver==='access'?`일반 관객이 몰리는 시간입니다. 좌석에서 약 ${Math.max(1,Math.round(cur.wait/60))}분 기다렸다 출발하면 붐비지 않게 나갈 수 있어요. 기다리는 동안 직원 동행을 요청할 수 있습니다.`:`문 앞 대기 ${mins(cur.wait)} 예상 — 좌석에서 ${Math.round(cur.wait/60)}분 쉬었다 출발하면 줄 없이 나갈 수 있어요.`);
+  if(st.ver==='access'&&st.mode==='deaf'&&st.sit==='fire')why+=(why?' ':'')+'화면 깜빡임과 진동으로 위급 상황을 알립니다.';
+  if(cur.alt&&!cur.refuge)why+=(why?' ':'')+`막히면 ${cur.alt.label}(약 ${Math.round(cur.alt.len)}m)으로.`;
+  $('resWhy').textContent=why;
+  $('sosBtn').hidden=!cur.refuge;
+  cur.steps=steps(cur);render();
+  if(userAct&&st.ver==='access'&&st.mode==='blind')say([$('resLead').textContent+', '+$('resExit').textContent+'.',cur.steps[0].t].join(' '));
+}
+function render(){
+  const s=cur.steps;st.step=Math.min(st.step,s.length-1);
+  $('cnt').textContent=`안내 ${st.step+1} / ${s.length}`;$('now').textContent=s[st.step].t;
+  $('prev').disabled=st.step===0;$('next').disabled=st.step===s.length-1;
+  $('steps').innerHTML=s.map((x,i)=>`<li data-i="${i}" class="${i===st.step?'on':''}">${x.t}</li>`).join('');
+  draw();
+}
+const say=t=>{try{const ss=window.speechSynthesis;ss.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.rate=st.mode==='blind'?0.9:1;ss.speak(u)}catch(e){}};
+const go=i=>{st.step=Math.max(0,Math.min(cur.steps.length-1,i));render();if(st.ver==='access'&&st.mode==='blind')say(cur.steps[st.step].t)};
+$('prev').addEventListener('click',()=>go(st.step-1));$('next').addEventListener('click',()=>go(st.step+1));
+$('steps').addEventListener('click',e=>{const li=e.target.closest('li');if(li)go(+li.dataset.i)});
+$('speakAll').addEventListener('click',()=>say([$('resLead').textContent+', '+$('resExit').textContent+'.',...cur.steps.map(x=>x.t)].join(' ')));
+$('sosBtn').addEventListener('click',()=>{const n=N[cur.path?cur.path.at(-1):seatId()];const b=$('sosBox');b.hidden=false;b.textContent=`구조 요청 화면 시연: "${n.f}층 ${n.label} 앞, ${st.mode==='wheel'?'휠체어 이용자':st.mode==='blind'?'시각장애인':'관객'} 1명 구조 대기" 메시지와 위치가 현장 운영실·119로 전달되는 흐름입니다. (데모라 실제 전송은 없습니다)`});
+$('helpBtn').addEventListener('click',()=>{const b=$('sosBox');b.hidden=false;b.textContent=`직원 동행 요청 화면 시연: "${N[seatId()].label}, ${({wheel:'휠체어 이용자',blind:'시각장애인',deaf:'청각장애인',slow:'거동 불편 관객'})[st.mode]} 동행 요청"이 현장 안내요원에게 전달되는 흐름입니다. (데모라 실제 전송은 없습니다)`});
+$('bigBtn').addEventListener('click',e=>{const on=document.documentElement.classList.toggle('big');e.currentTarget.setAttribute('aria-pressed',on)});
+const seg=(id,key,cb)=>$(id).addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b)return;st[key]=key==='floor'?+b.dataset.v:b.dataset.v;[...ev.currentTarget.children].forEach(x=>x.setAttribute('aria-pressed',x===b));cb&&cb()});
+seg('floor','floor',()=>{if(st.floor===2&&st.dir==='F')st.dir=6;compass();setView(String(st.floor));update()});
+$('compass').addEventListener('click',ev=>{const b=ev.target.closest('button');if(!b||b.disabled)return;st.dir=b.dataset.d==='F'?'F':+b.dataset.d;compass();update()});
+seg('mode','mode',()=>{st.accMode=st.mode;document.body.classList.toggle('deaf',st.mode==='deaf');update()});
+document.addEventListener('click',()=>{userAct=true},{capture:true});
+seg('sit','sit',()=>{$('fireBox').hidden=st.sit!=='fire';update()});
+$('fireAt').addEventListener('change',e=>{st.fire=e.target.value;update()});
+
+/* ---------- 2D 평면도 ---------- */
+const plan=$('plan'),three=$('three'),hint=$('hint');
+const COL={stair:'#f2a900',elev:'#8a5cf6',seat:'#0f1a14'};
+const gateCol=g=>{const r=Math.min(1,SIM_B.load[g]/(FLOW*N[g].w)/300);const l=Math.round(70-r*38);return `hsl(216 85% ${l}%)`};
+function drawPlan(f){
+  const ops=st.ver==='operator';const r=!ops&&cur&&cur.path?cur:null,b=cur&&!ops?cur.blocked:new Set(),me=ops?null:seatId();
+  let s2='';let g=`<image href="${FL[f].img}" x="0" y="0" width="1600" height="1280"/>`;
+  if(st.sit==='fire'&&N[st.fire].f===f){const c=N[st.fire];g+=`<circle cx="${c.px}" cy="${c.py}" r="${14*FL[f].s}" fill="#e5322d" fill-opacity=".28" stroke="#e5322d" stroke-width="4"/><text x="${c.px}" y="${c.py+10}" text-anchor="middle" font-size="30" font-weight="900" fill="#e5322d" paint-order="stroke" stroke="#fff" stroke-width="6">화재</text>`}
+  E.forEach(e=>{if(N[e.a].f===f&&N[e.b].f===f)g+=`<line x1="${N[e.a].px}" y1="${N[e.a].py}" x2="${N[e.b].px}" y2="${N[e.b].py}" stroke="#7a8a80" stroke-width="3" stroke-dasharray="6 6" opacity=".5"/>`});
+  if(ops){const HUE=['#00843d','#1f6feb','#c2410c','#7c3aed','#0891b2','#be185d','#4d7c0f','#b45309','#0f766e','#6d28d9'];
+    SEATS.forEach(sd=>{const g=SIM_B.assign[sd],pp=PATHS[sd][g].filter(id=>N[id].f===f);if(pp.length>1)g&&(s2+=`<polyline points="${pp.map(id=>N[id].px+','+N[id].py).join(' ')}" fill="none" stroke="${HUE[GATES.indexOf(g)]}" stroke-width="${4+N[sd].occ/90}" stroke-linejoin="round" stroke-linecap="round" opacity=".55"/>`)});g+=s2;
+    GATES.filter(x=>N[x].f===f).forEach(x=>{g+=`<text x="${N[x].px}" y="${N[x].py+48}" text-anchor="middle" font-size="24" font-weight="700" fill="#0f1a14" paint-order="stroke" stroke="#fff" stroke-width="6">${SIM_B.load[x].toLocaleString()}명</text>`})}
+  if(r){const seg=r.path.filter(id=>N[id].f===f);if(seg.length>1)g+=`<polyline points="${seg.map(id=>N[id].px+','+N[id].py).join(' ')}" fill="none" stroke="#00843d" stroke-width="16" stroke-linejoin="round" stroke-linecap="round" opacity=".85"/>`;
+    const sp=r.steps[st.step];const cs=r.path.slice(sp.a,sp.b+1).filter(id=>N[id].f===f);
+    if(cs.length>1)g+=`<polyline points="${cs.map(id=>N[id].px+','+N[id].py).join(' ')}" fill="none" stroke="#0f1a14" stroke-width="26" stroke-linejoin="round" stroke-linecap="round" opacity=".9"/><polyline points="${cs.map(id=>N[id].px+','+N[id].py).join(' ')}" fill="none" stroke="#7dffb4" stroke-width="12" stroke-linejoin="round" stroke-linecap="round"><animate attributeName="stroke-dasharray" values="0 2000;2000 0" dur="1.6s" repeatCount="indefinite"/></polyline>`;}
+  for(const id in N){const n=N[id];if(n.f!==f||n.type==='ring'||n.type==='lobby')continue;
+    if(n.type==='gate'){const onP=r&&r.path.includes(id);g+=`<circle cx="${n.px}" cy="${n.py}" r="15" fill="${b.has(id)?'#e5322d':gateCol(id)}" stroke="${onP?'#00843d':'#fff'}" stroke-width="${onP?7:3}"/><text x="${n.px}" y="${n.py-24}" text-anchor="middle" font-size="30" font-weight="900" fill="${onP?'#00843d':'#1f4fb0'}" paint-order="stroke" stroke="#fff" stroke-width="6">${n.label}</text>`;continue}
+    if(n.type==='seat'){const sel=id===me;g+=`<g data-seat="${id}" style="cursor:pointer"><circle cx="${n.px}" cy="${n.py}" r="${sel?26:20}" fill="${b.has(id)?'#e5322d':sel?'#00843d':'#0f1a14'}" fill-opacity="${sel?1:.55}" stroke="#fff" stroke-width="4"/>${sel?`<text x="${n.px}" y="${n.py+9}" text-anchor="middle" font-size="24" font-weight="900" fill="#fff">나</text>`:''}</g>`;continue}
+    g+=`<circle cx="${n.px}" cy="${n.py}" r="12" fill="${b.has(id)?'#e5322d':COL[n.type]}" stroke="#fff" stroke-width="3"/>`}
+  plan.innerHTML=`<svg viewBox="${FL[f].vb}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="${f}층 평면도와 대피 경로">${g}</svg>`;
+}
+plan.addEventListener('click',ev=>{const svg=plan.querySelector('svg');if(!svg)return;const f=+st.view;
+  const sg=ev.target.closest('[data-seat]');
+  if(sg&&st.sit!=='fire'){const id=sg.dataset.seat;st.floor=N[id].f;st.dir=id==='S1_F'?'F':+id.split('_')[1];[...$('floor').children].forEach(x=>x.setAttribute('aria-pressed',+x.dataset.v===st.floor));compass();update();return}
+  const pt=svg.createSVGPoint();pt.x=ev.clientX;pt.y=ev.clientY;const p=pt.matrixTransform(svg.getScreenCTM().inverse());
+  let best,bd=1e9;for(const id in N){const n=N[id];if(n.f!==f)continue;const d=Math.hypot(n.px-p.x,n.py-p.y);if(d<bd){bd=d;best=id}}
+  if(st.sit==='fire'){st.fire=best;fireOptions();update()}
+  else if(N[best].type==='seat'){st.floor=f;st.dir=best==='S1_F'?'F':+best.split('_')[1];compass();update()}
+});
+
+/* ---------- 3D ---------- */
+const scene=new THREE.Scene();
+const cam=new THREE.PerspectiveCamera(42,1,0.5,800);cam.position.set(70,85,95);
+const ren=new THREE.WebGLRenderer({antialias:true,alpha:true});ren.setPixelRatio(Math.min(devicePixelRatio,2));three.appendChild(ren.domElement);
+const ctl=new OrbitControls(cam,ren.domElement);ctl.target.set(1.5,3,0);ctl.enableDamping=true;ctl.maxDistance=260;ctl.minDistance=30;
+const routeGroup=new THREE.Group();scene.add(routeGroup);
+const isDark=()=>{const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches};
+const P3=id=>new THREE.Vector3(N[id].x+1.5,FL[N[id].f].y,N[id].z);
+let loaded=false,curve=null;const runner=new THREE.Mesh(new THREE.SphereGeometry(1.6,16,12),new THREE.MeshBasicMaterial({color:0x7dffb4}));
+function load3d(){if(loaded)return;loaded=true;$('load').hidden=false;
+  fetch('arena.json').then(r=>r.json()).then(j=>{const bin=Uint8Array.from(atob(j.glb),c=>c.charCodeAt(0));new GLTFLoader().parse(bin.buffer,'',g=>{
+    g.scene.traverse(o=>{if(o.isMesh)o.material=new THREE.MeshBasicMaterial({color:isDark()?0x8fe0b0:0x1f4a33,transparent:true,opacity:isDark()?.09:.08,depthWrite:false,side:THREE.DoubleSide})});
+    scene.add(g.scene);$('load').hidden=true},fail)}).catch(fail)}
+function fail(){$('load').textContent='3D 모델을 불러오지 못했습니다. 평면도 보기를 이용하세요.'}
+function draw3d(){
+  routeGroup.clear();curve=null;
+  const sph=(p,c,r)=>{const m=new THREE.Mesh(new THREE.SphereGeometry(r,16,12),new THREE.MeshBasicMaterial({color:c}));m.position.copy(p);routeGroup.add(m)};
+  for(const id in N){const n=N[id];if(n.type==='gate'||n.type==='stair'||n.type==='elev')sph(P3(id),cur&&cur.blocked.has(id)?0xe5322d:n.type==='gate'?0x1f6feb:new THREE.Color(COL[n.type]),1.1)}
+  if(st.sit==='fire'){const m=new THREE.Mesh(new THREE.CylinderGeometry(14,14,4,40),new THREE.MeshBasicMaterial({color:0xe5322d,transparent:true,opacity:.3}));m.position.copy(P3(st.fire));routeGroup.add(m)}
+  if(cur&&cur.path&&st.ver!=='operator'){const pts=cur.path.map(P3);curve=new THREE.CatmullRomCurve3(pts,false,'catmullrom',0.05);
+    routeGroup.add(new THREE.Mesh(new THREE.TubeGeometry(curve,Math.max(20,pts.length*10),0.7,8,false),new THREE.MeshBasicMaterial({color:0x00a650})));
+    sph(pts[0],0xffffff,1.6);sph(pts.at(-1),cur.refuge?0xe5322d:0x00843d,2.2);routeGroup.add(runner)}
+}
+function size(){const w=three.clientWidth,h=three.clientHeight;if(!w||!h)return;ren.setSize(w,h,false);ren.domElement.style.width='100%';ren.domElement.style.height='100%';cam.aspect=w/h;cam.updateProjectionMatrix()}
+const ro=new ResizeObserver(size);ro.observe(three);
+const still=matchMedia('(prefers-reduced-motion: reduce)').matches;
+ren.setAnimationLoop(t=>{if(st.view!=='3d')return;ctl.update();if(curve){runner.visible=!still;runner.position.copy(curve.getPointAt((t/6000)%1))}ren.render(scene,cam)});
+
+function draw(){draw3d();if(st.view!=='3d')drawPlan(+st.view)}
+function setView(v){st.view=v;[...$('tabs').children].forEach(x=>x.setAttribute('aria-pressed',x.dataset.v===v));
+  const is3=v==='3d';three.style.display=is3?'block':'none';plan.style.display=is3?'none':'block';
+  hint.textContent=st.ver==='operator'&&!is3?'선 굵기 = 구역 인원, 색 = 배정된 출입문, 숫자 = 문별 퇴장 인원':is3?'드래그로 회전 · 휠로 확대 · 초록 점이 경로를 따라 움직입니다':'좌석 원을 눌러 내 구역 선택 · 화재 대피 때는 누른 곳이 화재 위치';
+  if(is3)load3d();draw();size()}
+$('tabs').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b)setView(b.dataset.v)});
+
+/* ---------- 운영자 보기 ---------- */
+(function(){const mx=Math.max(SIM_A.total,SIM_B.total);
+  $('simBig').innerHTML=`전체 퇴장 ${Math.round(SIM_B.total/60)}분 <s>${Math.round(SIM_A.total/60)}분</s>`;
+  $('simSub').textContent=`가장 가까운 문으로만 나갈 때보다 약 ${Math.round((1-SIM_B.total/SIM_A.total)*100)}% 빠름 · 가장 붐비는 문의 인원 ${Math.max(...Object.values(SIM_A.load)).toLocaleString()}명 → ${Math.max(...Object.values(SIM_B.load)).toLocaleString()}명`;
+  $('bars').innerHTML=GATES.map(g=>`<div class="bar"><span>${N[g].label}</span><div class="tr"><div class="a" style="width:${SIM_A.clear[g]/mx*100}%"></div><div class="b" style="width:${SIM_B.clear[g]/mx*100}%"></div></div><span>${(SIM_A.clear[g]/60).toFixed(1)}→${(SIM_B.clear[g]/60).toFixed(1)}분</span></div>`).join('');
+})();
+
+const VERS={general:'gen',access:'acc',operator:'ops'};
+function setVer(){const h=location.hash.slice(1);st.ver=VERS[h]?h:'general';
+  document.body.classList.remove('v-gen','v-acc','v-ops');document.body.classList.add('v-'+VERS[st.ver]);
+  [...$('vers').children].forEach(x=>x.setAttribute('aria-pressed',x.dataset.ver===st.ver));
+  st.mode=st.ver==='access'?st.accMode:'walk';
+  if(st.ver==='operator'){st.sit='exit';$('fireBox').hidden=true;[...$('sit').children].forEach(x=>x.setAttribute('aria-pressed',x.dataset.v==='exit'))}
+  document.body.classList.toggle('deaf',st.ver==='access'&&st.mode==='deaf');
+  update();setView(st.view)}
+$('vers').addEventListener('click',ev=>{const b=ev.target.closest('button');if(b){location.hash=b.dataset.ver;if(location.hash.slice(1)!==b.dataset.ver)setVer()}});
+addEventListener('hashchange',setVer);
+fireOptions();compass();setView('2');setVer();
+}
+</script>
+</body>
+</html>

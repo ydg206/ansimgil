@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>안심길</title>
+<meta name="description" content="공연·축제에 갈 때 붐비지 않는 안전한 길을 찾아 주는 서비스">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="app">
+  <section class="panel" id="panel">
+    <header class="top">
+      <div class="brand"><span class="logo" aria-hidden="true"><svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 2.5c-3.9 0-7 3-7 6.9 0 5 7 12.1 7 12.1s7-7.1 7-12.1c0-3.9-3.1-6.9-7-6.9z" fill="currentColor"/><path d="M9.2 9.6l2 2 3.8-3.9" stroke="#fff" stroke-width="2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg></span>안심길</div>
+      <div class="seg tabs" id="tab" role="tablist" aria-label="이용자">
+        <button role="tab" data-v="general" aria-selected="true">일반</button>
+        <button role="tab" data-v="access" aria-selected="false">장애인</button>
+      </div>
+    </header>
+
+    <div class="hero">
+      <h1 id="heroTitle">어떤 공연·축제에 가세요?</h1>
+      <p class="sub" id="heroSub">공연 이름만 쓰면 장소를 찾아, 지금 덜 붐비는 역·주차장과 출발 시간을 골라 드려요.</p>
+      <div class="search">
+        <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><circle cx="11" cy="11" r="7" stroke="currentColor" stroke-width="2" fill="none"/><path d="M20 20l-4-4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        <input id="q" type="search" placeholder="예: 서울재즈페스티벌, 불꽃축제, 제야의 종" autocomplete="off" aria-label="공연·축제 이름">
+      </div>
+      <ul class="suggest" id="suggest" role="listbox" hidden></ul>
+      <div class="chips" id="chips"></div>
+    </div>
+
+    <div id="flow" hidden>
+      <article class="card event" id="eventCard"></article>
+
+      <div class="card" id="pickVenue" hidden>
+        <h2>어디서 열리나요?</h2>
+        <p class="hint">목록에 없는 공연이에요. 장소를 고르면 같은 방식으로 계산해요.</p>
+        <div class="chips" id="venueChips"></div>
+      </div>
+
+      <div class="card" id="setup">
+        <h2>출발 정보</h2>
+        <label class="lbl">출발지</label>
+        <div class="row">
+          <button class="btn ghost" id="geoBtn">📍 현재 위치</button>
+          <select id="district" aria-label="출발 구 선택"></select>
+        </div>
+        <p class="hint" id="geoMsg"></p>
+        <label class="lbl">이동 수단</label>
+        <div class="seg" id="mode"><button data-v="transit" aria-pressed="true">대중교통</button><button data-v="car" aria-pressed="false">자가용</button></div>
+        <label class="lbl">출발 시간</label>
+        <div class="seg four" id="when"><button data-v="0" aria-pressed="true">지금</button><button data-v="30" aria-pressed="false">30분 뒤</button><button data-v="60" aria-pressed="false">1시간 뒤</button><button data-v="120" aria-pressed="false">2시간 뒤</button></div>
+        <div id="accessBox" hidden>
+          <label class="lbl">필요한 도움</label>
+          <div class="seg four" id="need"><button data-v="wheel" aria-pressed="true">휠체어</button><button data-v="blind" aria-pressed="false">시각장애</button><button data-v="deaf" aria-pressed="false">청각장애</button><button data-v="slow" aria-pressed="false">거동 불편</button></div>
+        </div>
+        <button class="btn primary" id="go">안전한 길 찾기</button>
+      </div>
+
+      <div id="result" hidden>
+        <div class="alert" id="alert" hidden></div>
+        <article class="card best" id="best"></article>
+        <div class="card" id="timing" hidden></div>
+        <div class="card" id="alts"></div>
+        <a class="card indoor" id="indoor" hidden></a>
+        <details class="card formula">
+          <summary>점수는 이렇게 계산해요</summary>
+          <div class="ftext">
+            <p class="eq">점수(분) = 이동 시간 + 도보 시간 × 밀집 감속 + 혼잡 위험</p>
+            <ul>
+              <li><b>이동 시간</b>: 출발지에서 역·주차장까지 직선거리 × 우회계수(대중교통 1.35, 자가용 1.4) ÷ 평균속도(시속 30km, 25km) + 대기·환승 8분(자가용 5분)</li>
+              <li><b>도보 시간</b>: 역·주차장에서 공연장까지 거리 × 1.25 ÷ 보행속도(일반 1.2m/s, 휠체어 0.8, 시각장애 0.6, 거동 불편 0.7)</li>
+              <li><b>밀집 감속</b>: 혼잡 단계별 1.0 · 1.15 · 1.4 · 1.9배</li>
+              <li><b>혼잡 위험</b>: 단계별 0 · 1 · 6 · 20분. 장애인 탭은 2배, ‘약간 붐빔’ 이상은 피하기 권장</li>
+              <li>공연장에서 0.9km 넘게 떨어진 역은 한 단계 덜 붐빈다고 봅니다.</li>
+              <li>혼잡 단계는 서울 실시간 도시데이터(5분 갱신, 12시간 예측)를 쓰고, 없으면 행사 규모 기반 예상치를 씁니다.</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+    </div>
+
+    <footer class="foot">
+      <p>데이터: 서울 실시간 도시데이터(인구·혼잡도·주차장), 한국체육산업개발(주) 올림픽공원 공연장 실감형 콘텐츠·평면도. 좌표와 경로는 근사값이며 실제 통제·안내를 우선하세요. 위험할 땐 112·119.</p>
+    </footer>
+  </section>
+  <section class="mapwrap"><div id="map" aria-label="지도"></div><div class="maptag" id="maptag">지도</div></section>
+</div>
+<script src="vendor/leaflet.js"></script>
+<script src="data/events.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
