@@ -1,0 +1,9 @@
+{
+  "regions": ["icn1"],
+  "rewrites": [
+    { "source": "/kspo/:file", "destination": "https://www.ksponco.or.kr/attachFiles/download/kspo/:file" }
+  ],
+  "headers": [
+    { "source": "/kspo/:file", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] }
+  ]
+}
