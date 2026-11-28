@@ -9,7 +9,7 @@ const SLOW = [1,1,1.15,1.4,1.9];
 const RISK = [0,0,1,6,20];
 const SPEED = {walk:1.2, wheel:0.8, blind:0.6, deaf:1.2, slow:0.7};
 
-const st = {tab:'general', ev:null, venueKey:null, home:null, homeLabel:'', mode:'transit', when:0, need:'wheel', live:null};
+const st = {tab:'general', ev:null, venueKey:null, home:null, homeLabel:'', mode:'transit', when:0, need:'wheel', live:null, ol:null};
 
 /* ---------- 검색: 공연명 → 장소 인식 ---------- */
 const norm = s => s.toLowerCase().replace(/\s+/g,'');
@@ -78,6 +78,130 @@ function srcText(live, e){
   if(live.source==='none') return '이 장소는 실시간 혼잡도 미제공 지역 · 행사 규모 기반 예상치';
   return '실시간 연결 전 · 행사 규모 기반 예상치(실시간 아님)';
 }
+/* ---------- 올림픽공원 공연장별 현황 (한국체육산업개발 공연 일정 + 실시간 방문객 예측) ---------- */
+const OLV = ['kspodome','arena','olympichall','muselive','woori','lawn88','lake'];
+const KLV = {'원활':1,'여유':1,'보통':2,'혼잡':3,'매우혼잡':4,'매우 혼잡':4};
+const isOly = k => !!k && (k==='olympic' || (D.venues[k]||{}).parent==='olympic');
+const absOf = (date, m) => Date.parse(date+'T00:00:00+09:00') + m*60000;
+const hm = ms => { const d = new Date(ms + 9*3600e3); return String(d.getUTCHours()).padStart(2,'0')+':'+String(d.getUTCMinutes()).padStart(2,'0'); };
+async function loadOlympic(){
+  if(st.ol && Date.now()-st.ol._at < 5*60e3) return st.ol;
+  try{ const r = await fetch('api/olympic'); if(!r.ok) throw 0; const j = await r.json(); if(!j.ok) throw 0; j._at = Date.now(); st.ol = j; }
+  catch(e){ st.ol = {ok:false, shows:[], hours:[], park:null, _at:Date.now()}; }
+  return st.ol;
+}
+// 공연 한 회차의 시각 t(ms) 상태: 입장(시작 2시간 전~시작) · 공연 중 · 퇴장(종료 후 45분)
+function phaseOf(sh, t){
+  const s = absOf(sh.date, sh.start), e = absOf(sh.date, sh.end), cap = (D.venues[sh.venue]||{}).cap || 1000, full = cap*0.95;
+  if(t < s-120*60e3) return {k:'before', people:0, lvl:1, s, e};
+  if(t < s){ const f = (t-(s-120*60e3))/(120*60e3); const late = t > s-60*60e3; return {k:'in', people:full*f, lvl: late ? (cap>=10000?3:cap>=3000?2:1) : 1, s, e}; }
+  if(t < e) return {k:'show', people:full, lvl:1, s, e};
+  if(t < e+45*60e3){ const f = 1-(t-e)/(45*60e3); return {k:'out', people:full*f, lvl: cap>=10000?4:cap>=3000?3:cap>=1000?2:1, s, e}; }
+  return {k:'done', people:0, lvl:1, s, e};
+}
+const PH = {before:'입장 전', in:'입장 중', show:'공연 중', out:'퇴장 중', done:'종료'};
+function venueNow(key, t){
+  const list = ((st.ol&&st.ol.shows)||[]).filter(x=>x.venue===key);
+  let best = null;
+  for(const sh of list){ const p = phaseOf(sh, t); if(p.k==='done') continue; if(!best || p.s < best.p.s) best = {sh, p}; }
+  if(!best){ const last = list.filter(x=>phaseOf(x,t).k==='done').pop(); return last ? {sh:last, p:phaseOf(last,t)} : null; }
+  return best;
+}
+function surgeAt(t){
+  let total = 0; const who = [];
+  for(const k of OLV){ const r = venueNow(k, t); if(r && (r.p.k==='out' || (r.p.k==='in' && r.p.s-t < 60*60e3))){ total += r.p.people; who.push({k, r}); } }
+  return {total, who, lvl: total>=10000?4 : total>=4000?3 : total>=1500?2 : 1};
+}
+function parkLvl(t){
+  if(!st.ol || !st.ol.hours || !st.ol.hours.length) return 0;
+  const h = new Date(t + 9*3600e3).getUTCHours();
+  const x = st.ol.hours.find(y=>y.hour===h); return x ? (KLV[String(x.label).replace(/\s/g,'')] || KLV[x.label] || 0) : 0;
+}
+function renderOlympic(){
+  const box = $('olpark');
+  if(!isOly(st.venueKey)){ box.hidden = true; return; }
+  box.hidden = false;
+  const o = st.ol;
+  if(!o){ box.innerHTML = '<h2>올림픽공원 공연장별 현황</h2><p class="hint">한국체육산업개발 공연 일정과 실시간 방문객 예측을 불러오는 중…</p>'; return; }
+  const t = Date.now() + st.when*60e3;
+  const pk = o.park;
+  const rows = OLV.map(k => {
+    const v = D.venues[k], r = o.ok ? venueNow(k, t) : null;
+    let status = '오늘 공연 없음', lvl = 1, ppl = '';
+    if(r){
+      const when = `${r.sh.date===new Date(Date.now()+9*3600e3).toISOString().slice(0,10)?'오늘':'내일'} ${hm(r.p.s)}${r.sh.timeKnown?'':'(추정)'}`;
+      status = `${esc(when)} ${esc(r.sh.title)}`;
+      lvl = r.p.k==='before'||r.p.k==='done' ? 1 : r.p.k==='show' ? 2 : r.p.lvl;
+      if(r.p.k!=='before' && r.p.k!=='done') ppl = `${PH[r.p.k]} · 약 ${(Math.round(r.p.people/100)*100).toLocaleString()}명${r.p.k==='show'?` · ${hm(r.p.e)} 종료 예정`:''}`;
+      else ppl = r.p.k==='done' ? `종료 ${hm(r.p.e)}` : `입장 시작 약 ${hm(r.p.s-120*60e3)}`;
+    }
+    const on = k===st.venueKey;
+    return `<div class="ov${on?' on':''}"><div class="ovm"><b>${esc(v.name)}</b> <span class="s">${esc(v.capNote||'')}</span><div class="s">${status}</div><div class="s">${o.ok?badge(lvl, r&&r.p.k==='show'?'실내 공연 중':(r&&(r.p.k==='in'||r.p.k==='out'))?LV[lvl]:'한산')+' '+esc(ppl):''}</div></div>${(v.draw||[]).length?`<button class="btn sm" data-draw="${k}">구조도</button>`:''}</div>`;
+  }).join('');
+  const sg = o.ok ? surgeAt(t) : {total:0, who:[]};
+  const warn = sg.total>=4000 ? `<div class="alert" style="margin:10px 0 0"><b>${st.when?'이 시간대':'지금'} 공연장 입·퇴장이 겹쳐요 (약 ${(Math.round(sg.total/100)*100).toLocaleString()}명 이동)</b>${sg.who.map(w=>`${esc(D.venues[w.k].name)} ${PH[w.r.p.k]}`).join(' · ')}. 올림픽공원역 한 곳으로 몰리지 않게 몽촌토성역·한성백제역도 고려하세요.</div>` : '';
+  box.innerHTML = `<h2>올림픽공원 공연장별 현황</h2>
+    <p class="hint">${o.ok ? `한국체육산업개발 공연 일정·실시간 방문객 예측 · ${esc(o.time||'')} 기준${st.when?` · ${st.when}분 뒤 출발 기준`:''}` : '한국체육산업개발 데이터에 연결하지 못했어요. 구조도는 볼 수 있어요.'}</p>
+    ${pk ? `<div class="park"><span>공원 전체 예상 방문객 <b>${Number(pk.visitors).toLocaleString()}명</b></span><span>혼잡도 <b>${pk.percent}%</b> ${badge(KLV[String(pk.label).replace(/\s/g,'')]||0, pk.label)}</span><span>주차 <b>${Number(pk.parking).toLocaleString()}대</b></span></div>` : ''}
+    ${rows}${warn}
+    <p class="hint">공연장별 인원은 공식 수용인원 × 공연 시각으로 낸 <b>추정값</b>이에요(입장 2시간 전부터, 퇴장 45분). 실제 인원은 공연마다 달라요.</p>`;
+}
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-draw]'); if(b) openDraw(b.dataset.draw); });
+
+/* ---------- 구조도 보기: 기관 원본 파일(평면도 PDF·좌석도·3D GLB)을 /kspo/ 경유로 그대로 불러옴 ---------- */
+const ORIG = f => 'https://www.ksponco.or.kr/attachFiles/download/kspo/'+f;
+let drawCtl = null;
+function openDraw(key, idx=0){
+  const v = D.venues[key], dl = $('drawer');
+  const list = v.draw || []; if(!list.length) return;
+  const d = list[idx];
+  if(d.type==='link'){ location.href = d.f + (st.tab==='access'?'#access':'#general'); return; }
+  dl.querySelector('.dtitle').textContent = `${v.name} 구조도`;
+  dl.querySelector('.dtabs').innerHTML = list.map((x,i)=>`<button data-di="${i}" aria-pressed="${i===idx}">${esc(x.t)}</button>`).join('');
+  dl.querySelector('.dtabs').onclick = ev => { const b = ev.target.closest('button'); if(b) openDraw(key, +b.dataset.di); };
+  dl.querySelector('.dsrc').innerHTML = `출처: 한국체육산업개발(주) 대관&시설자료 원본 · <a href="${ORIG(d.f)}" target="_blank" rel="noopener">원본 파일 열기</a>`;
+  const body = dl.querySelector('.dbody'); body.innerHTML = '<p class="hint" style="padding:20px">불러오는 중…</p>';
+  if(drawCtl){ try{ drawCtl(); }catch(e){} drawCtl = null; }
+  if(!dl.open) dl.showModal();
+  const fail = () => { body.innerHTML = `<p class="hint" style="padding:20px">도면을 불러오지 못했어요. <a href="${ORIG(d.f)}" target="_blank" rel="noopener">원본 파일을 새 창으로 열어</a> 확인하세요.</p>`; };
+  if(d.type==='img'){ const im = new Image(); im.alt = `${v.name} ${d.t}`; im.onload = () => { body.innerHTML=''; body.appendChild(im); }; im.onerror = fail; im.src = 'kspo/'+d.f; }
+  else if(d.type==='pdf') renderPdf(body, 'kspo/'+d.f).catch(fail);
+  else if(d.type==='glb') renderGlb(body, 'kspo/'+d.f, d.mb).catch(fail);
+}
+async function renderPdf(body, url){
+  const pdfjs = await import('https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.min.mjs');
+  pdfjs.GlobalWorkerOptions.workerSrc = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@4.4.168/build/pdf.worker.min.mjs';
+  const doc = await pdfjs.getDocument(url).promise, pg = await doc.getPage(1);
+  const w0 = pg.getViewport({scale:1}).width, scale = Math.min(4, 2400/w0), vp = pg.getViewport({scale});
+  const c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+  await pg.render({canvasContext:c.getContext('2d'), viewport:vp}).promise;
+  body.innerHTML = ''; body.appendChild(c);
+}
+async function renderGlb(body, url, mb){
+  body.innerHTML = `<p class="hint" style="padding:20px">3D 모델 받는 중(약 ${mb||5}MB)…</p>`;
+  const [THREE, {GLTFLoader}, {OrbitControls}, fflate] = await Promise.all([
+    import('three'), import('three/addons/loaders/GLTFLoader.js'), import('three/addons/controls/OrbitControls.js'),
+    import('https://cdn.jsdelivr.net/npm/fflate@0.8.2/esm/browser.js')]);
+  const buf = new Uint8Array(await (await fetch(url)).arrayBuffer());
+  const files = fflate.unzipSync(buf), name = Object.keys(files).find(n=>/\.glb$/i.test(n));
+  if(!name) throw new Error('no glb');
+  const glb = files[name];
+  const gltf = await new Promise((res,rej)=>new GLTFLoader().parse(glb.buffer.slice(glb.byteOffset, glb.byteOffset+glb.byteLength), '', res, rej));
+  body.innerHTML = '';
+  const W = body.clientWidth || 800, H = Math.max(360, Math.min(560, innerHeight*0.6));
+  const r = new THREE.WebGLRenderer({antialias:true}); r.setPixelRatio(Math.min(2, devicePixelRatio)); r.setSize(W, H); body.appendChild(r.domElement);
+  const scene = new THREE.Scene(); scene.background = new THREE.Color(0xf2f4f6);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x8899aa, 2.2)); const dl2 = new THREE.DirectionalLight(0xffffff, 1.2); dl2.position.set(1,2,1); scene.add(dl2);
+  const m = gltf.scene; scene.add(m);
+  const box = new THREE.Box3().setFromObject(m), size = box.getSize(new THREE.Vector3()), ctr = box.getCenter(new THREE.Vector3());
+  const cam = new THREE.PerspectiveCamera(45, W/H, size.length()/1000, size.length()*10);
+  cam.position.copy(ctr).add(new THREE.Vector3(size.length()*0.55, size.length()*0.45, size.length()*0.55));
+  const oc = new OrbitControls(cam, r.domElement); oc.target.copy(ctr); oc.update();
+  let on = true; (function loop(){ if(!on) return; requestAnimationFrame(loop); oc.update(); r.render(scene, cam); })();
+  const tip = document.createElement('p'); tip.className = 'hint'; tip.style.padding = '6px 10px'; tip.textContent = '드래그로 회전 · 휠/두 손가락으로 확대'; body.appendChild(tip);
+  drawCtl = () => { on = false; r.dispose(); };
+}
+
 async function renderEvent(){
   const e = st.ev, v = D.venues[st.venueKey], h = hub(v);
   const card = $('eventCard'); card.hidden = false;
@@ -87,6 +211,11 @@ async function renderEvent(){
   const lvl = st.live.level || e.crowd;
   $('liveBadge').innerHTML = badge(lvl, st.live.source==='live' ? '지금 '+st.live.label : '행사 당일 예상 '+LV[lvl]);
   $('liveSrc').textContent = srcText(st.live, e);
+  if(isOly(st.venueKey)){
+    renderOlympic(); await loadOlympic(); renderOlympic();
+    const r = D.venues[st.venueKey].cap ? venueNow(st.venueKey, Date.now()) : null;
+    if(r && st.ol.ok){ const el = document.createElement('div'); el.className = 'meta today'; el.textContent = `${r.sh.date===new Date(Date.now()+9*3600e3).toISOString().slice(0,10)?'오늘':'내일'} ${hm(r.p.s)}${r.sh.timeKnown?'':'(추정)'} ${r.sh.title} · ${PH[r.p.k]}`; $('eventCard').insertBefore(el, $('liveSrc')); }
+  } else $('olpark').hidden = true;
 }
 
 /* ---------- 출발 정보 ---------- */
@@ -99,7 +228,7 @@ $('geoBtn').addEventListener('click', () => {
     () => { $('geoMsg').textContent = '위치 권한이 없어요. 구를 골라 주세요.'; }, {timeout:8000});
 });
 const seg = (id, key, cb) => $(id).addEventListener('click', ev => { const b = ev.target.closest('button'); if(!b) return; st[key] = isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; [...ev.currentTarget.children].forEach(x=>x.setAttribute('aria-pressed', x===b)); cb && cb(); });
-seg('mode','mode'); seg('when','when'); seg('need','need');
+seg('mode','mode'); seg('when','when', () => renderOlympic()); seg('need','need');
 $('tab').addEventListener('click', ev => { const b = ev.target.closest('button'); if(!b) return; setTab(b.dataset.v); });
 function setTab(t){
   st.tab = t; document.body.classList.toggle('access', t==='access');
@@ -132,9 +261,15 @@ function options(offsetMin){
   const pts = st.mode==='transit' ? (h.stations||[]).map(s=>({...s, kind:'station'})) : (h.parking||[]).map(p=>({...p, kind:'parking'}));
   for(const p of pts){
     const dw = km(p, dest);
-    let L = L0; if(dw>0.9) L = Math.max(1, L-1);
     const dHome = st.home ? km(st.home, p) : 0;
     const travel = st.mode==='transit' ? 8 + dHome*1.35/30*60 : 5 + dHome*1.4/25*60;
+    let L = L0, why = null;
+    if(isOly(st.venueKey) && st.ol && st.ol.ok){
+      const arr = Date.now() + (offsetMin + travel)*60e3, pl = parkLvl(arr), sg = surgeAt(arr);
+      if(pl > L){ L = pl; why = '올림픽공원 방문객 예측'; }
+      if(sg.lvl > L){ L = sg.lvl; why = '공연장 입·퇴장 겹침'; }
+    }
+    if(dw>0.9) L = Math.max(1, L-1);
     const walk = dw*1250/speed/60 * SLOW[L];
     let risk = RISK[L]*riskMul, note = [];
     let off = false;
@@ -144,7 +279,8 @@ function options(offsetMin){
     }
     if(st.tab==='access' && L>=3){ risk += 30; off = true; note.push('혼잡해서 피하기 권장'); }
     if(st.tab==='access' && st.need==='wheel' && p.kind==='station') note.push('역 엘리베이터 위치 미리 확인');
-    list.push({p, L, dw, travel, walk, risk, total: travel+walk+risk, note, off, src});
+    if(why && L>=2) note.push(`도착 무렵 ${why} 반영`);
+    list.push({p, L, dw, travel, walk, risk, total: travel+walk+risk, note, off, src: why ? 'kspo' : src});
   }
   return list.sort((a,b)=>a.total-b.total);
 }
@@ -182,7 +318,7 @@ async function compute(){
     <ul class="reasons">${reasons.map(r=>`<li>${r}</li>`).join('')}</ul>
     ${routeHtml(b)}
     ${st.tab==='access'?'<button class="btn speak" id="speak">🔊 음성으로 듣기</button>':''}
-    <div class="src">${srcText(st.live, st.ev)}${area.src==='forecast'?' · 도착 시각 예측값 사용':''}</div>`;
+    <div class="src">${srcText(st.live, st.ev)}${area.src==='forecast'?' · 도착 시각 예측값 사용':''}${b.src==='kspo'?' · 한국체육산업개발 방문객 예측·공연 일정 반영':''}</div>`;
   if($('speak')) $('speak').addEventListener('click', () => { try{ speechSynthesis.cancel(); const u = new SpeechSynthesisUtterance(`${b.p.name}${b.p.kind==='station'?'으로 가세요':'에 주차하세요'}. ${$('best').querySelector('.reasons').innerText.replace(/\n/g,'. ')}`); u.lang='ko-KR'; u.rate = st.need==='blind'?0.9:1; speechSynthesis.speak(u);}catch(e){} });
 
   // 출발 시간 비교
@@ -209,6 +345,7 @@ async function compute(){
   if(v.indoor){ ind.hidden=false; ind.href = v.indoor + (st.tab==='access'?'#access':'#general'); ind.innerHTML = `<div><b>공연장 안 대피·퇴장 경로도 보기</b><span>${esc(v.name)} 실측 3D 모델과 평면도 기반 · 좌석별 안내</span></div><span class="arr">›</span>`; }
   else ind.hidden = true;
 
+  if(isOly(st.venueKey)) renderOlympic();
   st.lastBest = b; drawMap(b);
   $('result').scrollIntoView({behavior: matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth', block:'start'});
 }
@@ -222,7 +359,7 @@ const M = {
     if(this.map || !window.L) return;
     this.kind='leaflet';
     this.map = L.map('map').setView([37.55,126.99], 11);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap &copy; CARTO'}).addTo(this.map);
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom:19, attribution:'&copy; OpenStreetMap contributors'}).addTo(this.map);
     this.layer = L.layerGroup().addTo(this.map);
   },
   initKakao(){

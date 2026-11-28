@@ -10,6 +10,8 @@
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css">
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="style.css">
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+
 </head>
 <body>
 <div class="app">
@@ -35,6 +37,7 @@
 
     <div id="flow" hidden>
       <article class="card event" id="eventCard"></article>
+      <section class="card" id="olpark" hidden></section>
 
       <div class="card" id="pickVenue" hidden>
         <h2>어디서 열리나요?</h2>
@@ -70,14 +73,14 @@
         <details class="card formula">
           <summary>점수는 이렇게 계산해요</summary>
           <div class="ftext">
-            <p class="eq">점수(분) = 이동 시간 + 도보 시간 × 밀집 감속 + 혼잡 위험</p>
+            <p class="eq">점수 S = T + W × k(L) + R(L) × m + P</p>
             <ul>
-              <li><b>이동 시간</b>: 출발지에서 역·주차장까지 직선거리 × 우회계수(대중교통 1.35, 자가용 1.4) ÷ 평균속도(시속 30km, 25km) + 대기·환승 8분(자가용 5분)</li>
-              <li><b>도보 시간</b>: 역·주차장에서 공연장까지 거리 × 1.25 ÷ 보행속도(일반 1.2m/s, 휠체어 0.8, 시각장애 0.6, 거동 불편 0.7)</li>
-              <li><b>밀집 감속</b>: 혼잡 단계별 1.0 · 1.15 · 1.4 · 1.9배</li>
-              <li><b>혼잡 위험</b>: 단계별 0 · 1 · 6 · 20분. 장애인 탭은 2배, ‘약간 붐빔’ 이상은 피하기 권장</li>
+              <li><b>T 이동 시간</b>: 출발지에서 역·주차장까지 카카오 길찾기 실제값(자동차는 주차 5분 추가). 길찾기를 못 쓰면 직선거리 × 우회계수(대중교통 1.35, 자가용 1.4) ÷ 평균속도(시속 30km, 25km) + 대기 8분(자가용 5분)</li>
+              <li><b>W 도보 시간</b>: 역·주차장에서 공연장까지 카카오 도보 길찾기 × (기준 보행속도 1.2m/s ÷ 이용자 보행속도: 휠체어 0.8, 시각장애 0.6, 거동 불편 0.7)</li>
+              <li><b>L 혼잡 단계</b>(1 여유~4 붐빔): 서울 실시간 도시데이터(12시간 예측). 올림픽공원은 한국체육산업개발 방문객 예측과 공연장 입·퇴장 겹침(4천 명 이상 3단계, 1만 명 이상 4단계)도 반영해 더 높은 값을 씁니다.</li>
+              <li><b>k(L) 밀집 감속</b>: 1.0 · 1.15 · 1.4 · 1.9배 / <b>R(L) 혼잡 위험</b>: 0 · 1 · 6 · 20분 / <b>m</b>: 일반 1, 장애인 탭 2</li>
+              <li><b>P 추가 벌점</b>: 주차장 95% 이상 차면 +20분, 장애인 탭에서 ‘약간 붐빔’ 이상이면 +30분</li>
               <li>공연장에서 0.9km 넘게 떨어진 역은 한 단계 덜 붐빈다고 봅니다.</li>
-              <li>혼잡 단계는 서울 실시간 도시데이터(5분 갱신, 12시간 예측)를 쓰고, 없으면 행사 규모 기반 예상치를 씁니다.</li>
             </ul>
           </div>
         </details>
@@ -85,11 +88,17 @@
     </div>
 
     <footer class="foot">
-      <p>데이터: 서울 실시간 도시데이터(인구·혼잡도·주차장), 한국체육산업개발(주) 올림픽공원 공연장 실감형 콘텐츠·평면도. 좌표와 경로는 근사값이며 실제 통제·안내를 우선하세요. 위험할 땐 112·119.</p>
+      <p>데이터: 한국체육산업개발(주) 올림픽공원 공연 일정·실시간 방문객 예측·공연장 평면도·실감형 콘텐츠, 서울 실시간 도시데이터(인구·혼잡도·주차장), 카카오 길찾기. 공연장별 인원은 추정값이며 실제 통제·안내를 우선하세요. 위험할 땐 112·119.</p>
     </footer>
   </section>
   <section class="mapwrap"><div id="map" aria-label="지도"></div><div class="maptag" id="maptag">지도</div></section>
 </div>
+<dialog id="drawer" aria-labelledby="dtitle">
+  <div class="dhead"><b class="dtitle" id="dtitle">구조도</b><button class="btn sm" onclick="this.closest('dialog').close()" aria-label="닫기">닫기</button></div>
+  <div class="seg dtabs"></div>
+  <div class="dbody"></div>
+  <p class="hint dsrc"></p>
+</dialog>
 <script src="vendor/leaflet.js"></script>
 <script src="data/events.js"></script>
 <script src="app.js"></script>

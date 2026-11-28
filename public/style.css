@@ -101,3 +101,21 @@ button:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(
 .ic{display:inline-block;min-width:44px;text-align:center;border-radius:6px;padding:2px 6px;font-size:.8em;font-weight:700;color:#fff}
 .ic.sub{background:#3182f6}.ic.bus{background:#12b886}.ic.walk{background:#8b95a1}
 .btn.kakao{display:flex;align-items:center;justify-content:center;margin-top:10px;background:#fee500;border-color:#fee500;color:#191919;text-decoration:none}
+
+/* 올림픽공원 공연장별 현황 · 구조도 */
+#olpark h2{margin:0 0 2px}
+.park{display:flex;flex-wrap:wrap;gap:6px 14px;margin:10px 0 6px;padding:10px 12px;background:var(--soft);border-radius:12px;font-size:.9em}
+.ov{display:flex;align-items:center;gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.ov:first-of-type{border-top:0}
+.ov.on{background:var(--blueS);margin:0 -10px;padding:10px;border-radius:12px;border-top-color:transparent}
+.ovm{flex:1;min-width:0}.ovm .s{font-size:.84em;color:var(--sub);margin-top:2px}
+.ovm .s .badge{vertical-align:middle}
+.btn.sm{min-height:36px;padding:0 12px;font-size:.88em}
+.meta.today{margin-top:8px;color:var(--blue);font-weight:700}
+dialog#drawer{width:min(960px,96vw);max-height:92vh;border:0;border-radius:18px;padding:16px;background:var(--bg);color:var(--ink);box-shadow:0 20px 60px rgba(0,0,0,.3)}
+dialog#drawer::backdrop{background:rgba(0,0,0,.45)}
+.dhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-size:1.05em}
+.dtabs{margin-bottom:10px;overflow-x:auto}
+.dbody{overflow:auto;max-height:68vh;background:#fff;border:1px solid var(--line);border-radius:12px;touch-action:pan-x pan-y pinch-zoom}
+.dbody img,.dbody canvas{display:block;width:100%;height:auto}
+.dbody canvas[data-engine]{width:auto}
